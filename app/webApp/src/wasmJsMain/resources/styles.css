@@ -1,5 +1,16 @@
 :root {
     color-scheme: light dark;
+    --background-color: #FFFFFF;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root {
+        --background-color: #131313;
+    }
+}
+
+html {
+    overscroll-behavior-y: none;
 }
 
 html, body {
@@ -8,7 +19,20 @@ html, body {
     margin: 0;
     padding: 0;
     overflow: hidden;
-    background-color: #FFFFFF;
+    background-color: var(--background-color);
+}
+
+#status-strip {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 11px;
+    z-index: 2147483647;
+    pointer-events: none;
+    background-color: var(--background-color);
+    -webkit-background-clip: text;
+    background-clip: text;
 }
 
 #loader-box {

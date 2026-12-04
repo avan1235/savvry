@@ -17,7 +17,7 @@ import kotlinx.browser.window
 import kotlinx.coroutines.await
 import org.khronos.webgl.ArrayBuffer
 import org.khronos.webgl.Int8Array
-import org.w3c.dom.HTMLElement
+import org.w3c.dom.Element
 import org.w3c.dom.HTMLHeadElement
 import org.w3c.dom.HTMLMetaElement
 import org.w3c.dom.asList
@@ -27,8 +27,10 @@ import kotlin.wasm.unsafe.withScopedMemoryAllocator
 
 
 fun runSavvryWebApp() {
+    val root = document.documentElement ?: error("no <html>")
     val head = document.head ?: error("no <head>")
     val body = document.body ?: error("no <body>")
+    val statusStrip = document.getElementById("status-strip")
     val platformContext = PlatformContext()
 
     ComposeViewport(
@@ -43,7 +45,9 @@ fun runSavvryWebApp() {
                     val backgroundColor = SavvryAppTheme.colors.background
                     LaunchedEffect(backgroundColor) {
                         head.replaceThemeColor(backgroundColor)
+                        root.replaceBackgroundColor(backgroundColor)
                         body.replaceBackgroundColor(backgroundColor)
+                        statusStrip?.replaceBackgroundColor(backgroundColor)
                     }
                     SavvryAppInternal(
                         context = context,
@@ -88,7 +92,7 @@ private fun HTMLHeadElement.replaceThemeColor(color: Color) {
     addThemeColor(hex, "(prefers-color-scheme: dark)")
 }
 
-private fun HTMLElement.replaceBackgroundColor(color: Color) {
+private fun Element.replaceBackgroundColor(color: Color) {
     setAttribute("style", "background-color: rgb(${color.red.in255()}, ${color.green.in255()}, ${color.blue.in255()});")
 }
 
