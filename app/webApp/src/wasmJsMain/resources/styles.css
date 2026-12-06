@@ -1,16 +1,28 @@
 :root {
     color-scheme: light dark;
-    --background-color: #FFFFFF;
+    --background-color-light: #DBE4E6;
+    --background-color-dark: #3F484A;
+    --background-color: var(--background-color-light);
+    --loader-color: rgba(0, 0, 0, 0.14);
 }
 
 @media (prefers-color-scheme: dark) {
-    :root {
-        --background-color: #131313;
+    :root:not([data-theme="light"]) {
+        --background-color: var(--background-color-dark);
+        --loader-color: rgba(255, 255, 255, 0.2);
     }
 }
 
-html {
-    overscroll-behavior-y: none;
+:root[data-theme="light"] {
+    color-scheme: light;
+    --background-color: var(--background-color-light);
+    --loader-color: rgba(0, 0, 0, 0.14);
+}
+
+:root[data-theme="dark"] {
+    color-scheme: dark;
+    --background-color: var(--background-color-dark);
+    --loader-color: rgba(255, 255, 255, 0.2);
 }
 
 html, body {
@@ -19,6 +31,7 @@ html, body {
     margin: 0;
     padding: 0;
     overflow: hidden;
+    overscroll-behavior: none;
     background-color: var(--background-color);
 }
 
@@ -27,42 +40,38 @@ html, body {
     top: 0;
     left: 0;
     right: 0;
-    height: 11px;
+    height: max(env(safe-area-inset-top, 0px), 11px);
     z-index: 2147483647;
     pointer-events: none;
+    color: transparent;
     background-color: var(--background-color);
     -webkit-background-clip: text;
     background-clip: text;
 }
 
+#compose-viewport {
+    position: absolute;
+    top: env(safe-area-inset-top, 0px);
+    right: env(safe-area-inset-right, 0px);
+    bottom: 0;
+    left: env(safe-area-inset-left, 0px);
+    overflow: hidden;
+}
+
 #loader-box {
     position: absolute;
-    top: 0;
-    left: 0;
-    width: 100%;
-    height: 100%;
-    z-index: -1;
+    inset: 0;
+    z-index: 1;
+    pointer-events: none;
     display: flex;
     justify-content: center;
     align-items: center;
 }
 
 .loader {
-    border: 4px solid rgba(0, 0, 0, .1);
+    border: 4px solid var(--loader-color);
     border-left-color: transparent;
     border-radius: 50%;
-}
-
-.loader {
-    border: 4px solid rgba(0, 0, 0, .1);
-    border-left-color: transparent;
-    width: 36px;
-    height: 36px;
-}
-
-.loader {
-    border: 4px solid rgba(0, 0, 0, .1);
-    border-left-color: transparent;
     width: 36px;
     height: 36px;
     animation: spin89345 1s linear infinite;

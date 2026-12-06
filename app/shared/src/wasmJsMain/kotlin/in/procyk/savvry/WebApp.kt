@@ -9,15 +9,19 @@ import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.platform.Font
 import androidx.compose.ui.window.ComposeViewport
+import com.materialkolor.dynamicColorScheme
 import com.materialkolor.ktx.toHex
 import `in`.procyk.savvry.ui.SavvryAppTheme
+import `in`.procyk.savvry.ui.Theme
+import `in`.procyk.savvry.ui.toColors
 import `in`.procyk.savvry.vm.PlatformContext
 import kotlinx.browser.document
+import kotlinx.browser.localStorage
 import kotlinx.browser.window
 import kotlinx.coroutines.await
 import org.khronos.webgl.ArrayBuffer
 import org.khronos.webgl.Int8Array
-import org.w3c.dom.Element
+import org.w3c.dom.HTMLElement
 import org.w3c.dom.HTMLHeadElement
 import org.w3c.dom.HTMLMetaElement
 import org.w3c.dom.asList
@@ -27,13 +31,10 @@ import kotlin.wasm.unsafe.withScopedMemoryAllocator
 
 
 fun runSavvryWebApp() {
-    val root = document.documentElement ?: error("no <html>")
-    val head = document.head ?: error("no <head>")
-    val body = document.body ?: error("no <body>")
-    val statusStrip = document.getElementById("status-strip")
     val platformContext = PlatformContext()
 
     ComposeViewport(
+        viewportContainerId = ComposeViewportId,
         configure = { isA11YEnabled = false }
     ) {
         val fontFamilyResolver = LocalFontFamilyResolver.current
@@ -43,12 +44,39 @@ fun runSavvryWebApp() {
             fontsLoaded -> {
                 SavvryAppTheme(platformContext) { context ->
                     val backgroundColor = SavvryAppTheme.colors.background
-                    LaunchedEffect(backgroundColor) {
-                        head.replaceThemeColor(backgroundColor)
-                        root.replaceBackgroundColor(backgroundColor)
-                        body.replaceBackgroundColor(backgroundColor)
-                        statusStrip?.replaceBackgroundColor(backgroundColor)
+                    var storeLoaded by remember { mutableStateOf(false) }
+                    var themeMode by remember { mutableStateOf(Theme.System) }
+                    var seedColor by remember { mutableStateOf(Color(SavvryStore.Default.themeColor)) }
+
+                    LaunchedEffect(context.store) {
+                        context.store.updates.collect { snapshot ->
+                            val effective = snapshot ?: SavvryStore.Default
+                            themeMode = effective.darkMode
+                            seedColor = Color(effective.themeColor)
+                            storeLoaded = true
+                        }
                     }
+
+                    LaunchedEffect(storeLoaded, backgroundColor, themeMode, seedColor) {
+                        if (!storeLoaded) return@LaunchedEffect
+                        val root = document.documentElement as? HTMLElement ?: return@LaunchedEffect
+                        val head = document.head ?: return@LaunchedEffect
+                        val body = document.body ?: return@LaunchedEffect
+                        val lightHex = dynamicColorScheme(seedColor = seedColor, isDark = false).toColors().background.toHex()
+                        val darkHex = dynamicColorScheme(seedColor = seedColor, isDark = true).toColors().background.toHex()
+                        val activeHex = backgroundColor.toHex()
+                        syncBrowserTheme(
+                            root = root,
+                            head = head,
+                            body = body,
+                            activeHex = activeHex,
+                            lightHex = lightHex,
+                            darkHex = darkHex,
+                            themeMode = themeMode,
+                        )
+                        document.getElementById(LoaderBoxId)?.remove()
+                    }
+
                     SavvryAppInternal(
                         context = context,
                         initListId = when {
@@ -63,15 +91,70 @@ fun runSavvryWebApp() {
         }
 
         LaunchedEffect(Unit) {
-            val notoColorEmojiBytes = loadRes(NotoColorEmoji)
-            val fontFamily = FontFamily(listOf(Font("NotoColorEmoji", notoColorEmojiBytes)))
-            fontFamilyResolver.preload(fontFamily)
-            fontsLoaded = true
+            try {
+                val notoColorEmojiBytes = loadRes(NotoColorEmoji)
+                val fontFamily = FontFamily(listOf(Font("NotoColorEmoji", notoColorEmojiBytes)))
+                fontFamilyResolver.preload(fontFamily)
+            } catch (_: Throwable) {
+            } finally {
+                fontsLoaded = true
+            }
         }
     }
 }
 
-private fun HTMLHeadElement.replaceThemeColor(color: Color) {
+private fun syncBrowserTheme(
+    root: HTMLElement,
+    head: HTMLHeadElement,
+    body: HTMLElement,
+    activeHex: String,
+    lightHex: String,
+    darkHex: String,
+    themeMode: Theme,
+) {
+    root.style.setProperty("--background-color-light", lightHex)
+    root.style.setProperty("--background-color-dark", darkHex)
+    when (themeMode) {
+        Theme.System -> {
+            root.removeAttribute("data-theme")
+            head.replaceThemeColor(
+                defaultHex = activeHex,
+                lightHex = lightHex,
+                darkHex = darkHex,
+            )
+        }
+
+        Theme.Light -> {
+            root.setAttribute("data-theme", "light")
+            head.replaceThemeColor(
+                defaultHex = activeHex,
+                lightHex = activeHex,
+                darkHex = activeHex,
+            )
+        }
+
+        Theme.Dark -> {
+            root.setAttribute("data-theme", "dark")
+            head.replaceThemeColor(
+                defaultHex = activeHex,
+                lightHex = activeHex,
+                darkHex = activeHex,
+            )
+        }
+    }
+    runCatching {
+        localStorage.setItem(ThemeModeStorageKey, themeMode.name.lowercase())
+        localStorage.setItem(ThemeLightBgStorageKey, lightHex)
+        localStorage.setItem(ThemeDarkBgStorageKey, darkHex)
+    }
+    refreshStatusStrip(body)
+}
+
+private fun HTMLHeadElement.replaceThemeColor(
+    defaultHex: String,
+    lightHex: String,
+    darkHex: String,
+) {
     children.asList()
         .filterIsInstance<HTMLMetaElement>()
         .filter { it.getAttribute("name") == "theme-color" }
@@ -86,18 +169,31 @@ private fun HTMLHeadElement.replaceThemeColor(color: Color) {
         appendChild(node)
     }
 
-    val hex = color.toHex()
-    addThemeColor(hex)
-    addThemeColor(hex, "(prefers-color-scheme: light)")
-    addThemeColor(hex, "(prefers-color-scheme: dark)")
+    addThemeColor(defaultHex)
+    addThemeColor(lightHex, "(prefers-color-scheme: light)")
+    addThemeColor(darkHex, "(prefers-color-scheme: dark)")
 }
 
-private fun Element.replaceBackgroundColor(color: Color) {
-    setAttribute("style", "background-color: rgb(${color.red.in255()}, ${color.green.in255()}, ${color.blue.in255()});")
+private fun refreshStatusStrip(body: HTMLElement) {
+    val replacement = (document.createElement("div") as HTMLElement).apply {
+        id = StatusStripId
+        setAttribute("aria-hidden", "true")
+    }
+    val current = document.getElementById(StatusStripId)
+    val parent = current?.parentNode
+    if (parent != null) {
+        parent.replaceChild(replacement, current)
+    } else {
+        body.insertBefore(replacement, body.firstChild)
+    }
 }
 
-private fun Float.in255(): Int = (this * 255).toInt()
-
+private const val ComposeViewportId: String = "compose-viewport"
+private const val StatusStripId: String = "status-strip"
+private const val LoaderBoxId: String = "loader-box"
+private const val ThemeModeStorageKey: String = "savvry.theme.mode"
+private const val ThemeLightBgStorageKey: String = "savvry.theme.lightBg"
+private const val ThemeDarkBgStorageKey: String = "savvry.theme.darkBg"
 private const val NotoColorEmoji: String = "./NotoColorEmoji.ttf"
 
 @OptIn(ExperimentalWasmJsInterop::class)
